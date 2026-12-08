@@ -1,11 +1,15 @@
 # 🎯 Customer Intelligence — Analyse du comportement client et modélisation prédictive
 
-**Projet personnel · Data Analytics · Machine Learning · Business Intelligence**
+**Projet personnel · Data Analytics · Data Engineering · Machine Learning · Business Intelligence**
+
+[![CI](https://github.com/BrokerRecord/Customer-Intelligence/actions/workflows/ci.yml/badge.svg)](https://github.com/BrokerRecord/Customer-Intelligence/actions/workflows/ci.yml)
 
 
 ## Présentation
 
 Ce projet explore les données transactionnelles historiques **Online Retail II (2009–2011)** pour analyser les ventes, segmenter les clients, estimer le risque d'attrition et prévoir leur valeur future. Il combine préparation des données avec Python, analyses RFM, modèles de machine learning, modélisation de la valeur vie client et visualisation dans Power BI.
+
+La chaîne de préparation est aussi industrialisée : **Airflow** orchestre l'ingestion, le nettoyage (pandas ou **PySpark**) et le chargement dans **PostgreSQL**, puis **dbt** construit un schéma en étoile testé. L'ensemble tourne avec **Docker Compose** et chaque modification est vérifiée par **GitHub Actions**.
 
 > Projet de portfolio réalisé sur des données historiques : les prévisions ne sont pas des revenus réalisés et l'expérimentation marketing est entièrement simulée. Le dépôt ne constitue pas une application déployée en production.
 
@@ -37,6 +41,115 @@ Le projet comprend un tableau de bord interactif présentant les indicateurs com
 
 Les huit pages décrites dans le projet portent sur la vue exécutive, la segmentation, le churn, la CLV, les tendances temporelles, les produits, la géographie et l'analyse marketing simulée.
 
+## Pipeline data engineering
+
+```mermaid
+flowchart LR
+    A[UCI Online Retail II<br/>Excel, 2 feuilles] -->|ingest| B[(data/raw<br/>Parquet)]
+    B -->|clean_pandas| C[(data/processed<br/>Parquet)]
+    B -->|clean_spark| C
+    C -->|load COPY| D[(Postgres<br/>raw.transactions_clean)]
+    D -->|dbt staging| E[stg_transactions]
+    E -->|dbt intermediate| F[int_customer_metrics<br/>int_customer_rfm]
+    E & F -->|dbt marts| G[fct_sales + dim_customer<br/>dim_product, dim_date, dim_country]
+    G --> H[mart_segment_kpis<br/>mart_monthly_revenue]
+    G & H --> I[Power BI / SQL]
+```
+
+Le DAG Airflow `customer_intelligence_pipeline` enchaîne :
+
+```text
+ingest ─> choose_cleaning_engine ─┬─> clean_pandas ─┬─> load_warehouse ─> dbt_build
+                                  └─> clean_spark  ─┘
+```
+
+| Étape | Code | Rôle |
+|---|---|---|
+| Ingestion | [`ingest.py`](src/customer_intelligence/ingest.py) | Lit les deux feuilles Excel (ou les télécharge depuis l'UCI), harmonise les colonnes et les types, attribue un identifiant à chaque ligne source, écrit un fichier Parquet. |
+| Nettoyage pandas | [`clean.py`](src/customer_intelligence/clean.py) | Reprend les règles du notebook 01 : valeurs manquantes, doublons, annulations, quantités et prix non positifs, puis marquage des transactions *Wholesale* / *Bulk Corporate* et des clients grossistes. |
+| Nettoyage PySpark | [`spark_clean.py`](src/customer_intelligence/spark_clean.py) | Mêmes règles avec l'API DataFrame de Spark (fenêtres, percentiles exacts). Un test vérifie que pandas et Spark produisent exactement les mêmes lignes. |
+| Chargement | [`load.py`](src/customer_intelligence/load.py) | `TRUNCATE` + `COPY` dans une seule transaction vers `raw.transactions_clean`, plus une ligne d'audit dans `raw.load_audit`. |
+| Transformations | [`dbt/`](dbt/) | Staging, calcul RFM en SQL, schéma en étoile et tables d'analyse. `dbt build` exécute les modèles et les tests dans l'ordre des dépendances. |
+
+### Schéma en étoile (dbt)
+
+```mermaid
+erDiagram
+    fct_sales }o--|| dim_date : date_key
+    fct_sales }o--|| dim_customer : customer_key
+    fct_sales }o--|| dim_product : product_key
+    fct_sales }o--|| dim_country : country_key
+    fct_sales {
+        bigint sales_key PK
+        int date_key FK
+        int customer_key FK
+        text product_key FK
+        text country_key FK
+        text invoice_number
+        int quantity
+        numeric unit_price
+        numeric line_amount
+        text transaction_type
+    }
+    dim_customer {
+        int customer_key PK
+        text customer_segment
+        text value_tier
+        int rfm_total
+        numeric total_spent
+    }
+    dim_product {
+        text product_key PK
+        text stock_code
+        text product_category
+    }
+    dim_date {
+        int date_key PK
+        date full_date
+        text year_month
+        bool is_weekend
+    }
+    dim_country {
+        text country_key PK
+        text country
+        text region
+    }
+```
+
+| Couche (schéma Postgres) | Modèles | Matérialisation |
+|---|---|---|
+| `raw` | `transactions_clean`, `load_audit` (écrits par Python) | table |
+| `staging` | `stg_transactions`, seeds `product_category_keywords` et `country_regions` | vue |
+| `intermediate` | `int_customer_metrics`, `int_customer_rfm` | vue |
+| `marts` | `fct_sales`, `dim_customer`, `dim_product`, `dim_date`, `dim_country`, `mart_segment_kpis`, `mart_monthly_revenue` | table |
+
+**Grain de la table de faits :** une ligne par ligne de facture. Le numéro de facture reste dans la table de faits comme dimension dégénérée.
+
+### Tests de qualité des données
+
+- **Tests génériques dbt** : `unique`, `not_null`, `accepted_values` et `relationships` (chaque clé étrangère de `fct_sales` existe dans sa dimension).
+- **Tests génériques maison** ([`dbt/tests/generic/`](dbt/tests/generic/)) : `positive_value` et `not_cancelled_invoice`.
+- **Tests singuliers** ([`dbt/tests/`](dbt/tests/)) : rapprochement du nombre de lignes et du chiffre d'affaires entre `raw` et `fct_sales`, somme des segments égale au total, un seul type de client par client, pays sans région (avertissement).
+- **Test unitaire dbt** : `rfm_scores_and_segments` vérifie le sens des scores RFM et les règles de segmentation sur quatre clients fictifs.
+- **pytest** : une règle de nettoyage par test, parité pandas/PySpark, ingestion Excel multi-feuilles, chargement Postgres (intégration) et intégrité du DAG Airflow.
+
+### Intégration continue
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) lance quatre jobs à chaque push et pull request :
+
+| Job | Contenu |
+|---|---|
+| Lint + pytest | Ruff, tests unitaires pandas et parité PySpark (Java 17) |
+| Pipeline + dbt | Service Postgres, pipeline complet sur l'échantillon, tests d'intégration, `dbt build`, `dbt docs generate` |
+| Airflow DAG | Installation d'Airflow avec son fichier de contraintes, import du DAG et vérification du graphe de tâches |
+| Docker | Validation de `docker-compose.yml` et construction de l'image Airflow |
+
+La CI utilise [`data/sample/online_retail_sample.csv`](data/sample/online_retail_sample.csv), un extrait **synthétique** de 3 190 lignes ayant les mêmes colonnes et les mêmes anomalies que les vraies données (annulations, doublons, clients manquants, prix nuls, commandes en gros). Il est généré par [`scripts/generate_sample_data.py`](scripts/generate_sample_data.py) ; le jeu de données réel n'est pas redistribué dans le dépôt.
+
+### Pourquoi PySpark ?
+
+Sur 1 million de lignes, pandas suffit. La version Spark montre comment la même étape passe à l'échelle lorsque les données ne tiennent plus en mémoire sur une seule machine : Spark découpe les données en partitions traitées en parallèle, en local (`local[*]`) ou sur un cluster sans changer le code (`SPARK_MASTER=spark://...`). Le module [`spark_clean.py`](src/customer_intelligence/spark_clean.py) commente les différences avec pandas : absence d'ordre des lignes, évaluation paresseuse, percentiles exacts ou approchés, agrégats par fenêtre au lieu d'une jointure.
+
 ## Technologies
 
 | Domaine | Outils |
@@ -45,7 +158,12 @@ Les huit pages décrites dans le projet portent sur la vue exécutive, la segmen
 | Machine learning | scikit-learn, XGBoost, imbalanced-learn |
 | CLV | Lifetimes : BG/NBD et Gamma-Gamma |
 | Statistiques | SciPy, Statsmodels |
-| Stockage et requêtes | MySQL |
+| Orchestration | Apache Airflow 3 (LocalExecutor) |
+| Big data | PySpark 4 (nettoyage distribuable) |
+| Entrepôt et transformations | PostgreSQL 16, dbt (schéma en étoile, tests de qualité) |
+| Conteneurs | Docker, Docker Compose |
+| Qualité et CI | pytest, Ruff, tests dbt, GitHub Actions |
+| Stockage et requêtes (historique) | MySQL |
 | Visualisation | Power BI, Matplotlib, Seaborn |
 | Environnement | Jupyter Notebook, Git, GitHub |
 
@@ -149,9 +267,24 @@ Une campagne hypothétique de réengagement est simulée sur **1 446 clients** i
 
 ```text
 Customer-Intelligence/
+├── .github/workflows/ci.yml    # CI : pytest, dbt, DAG Airflow, image Docker
+├── airflow/
+│   ├── Dockerfile              # Airflow 3 + Java 17 + environnements pipeline et dbt
+│   └── dags/customer_intelligence_pipeline.py
 ├── data/
-│   ├── raw/
-│   └── processed/
+│   ├── raw/                    # Excel source et Parquet d'ingestion (non versionnés)
+│   ├── processed/              # Parquet nettoyé (non versionné)
+│   └── sample/                 # échantillon synthétique pour la CI
+├── dbt/
+│   ├── models/{staging,intermediate,marts}/
+│   ├── seeds/  macros/  tests/
+│   ├── dbt_project.yml
+│   └── profiles.yml
+├── docker/postgres/            # création des bases airflow et warehouse
+├── docker-compose.yml
+├── scripts/generate_sample_data.py
+├── src/customer_intelligence/  # ingest, clean, spark_clean, load, cli
+├── tests/                      # pytest
 ├── notebooks/
 │   ├── 01_data_cleaning.ipynb
 │   ├── 02_rfm_analysis.ipynb
@@ -166,7 +299,9 @@ Customer-Intelligence/
 ├── reports/
 ├── powerbi/
 │   └── screenshots/
-├── requirements.txt
+├── Makefile
+├── pyproject.toml
+├── requirements.txt            # dépendances des notebooks
 └── README.md
 ```
 
@@ -174,9 +309,97 @@ Customer-Intelligence/
 
 ### Prérequis
 
-Python 3.10 ou ultérieur, Jupyter Notebook, les dépendances du fichier `requirements.txt`, MySQL pour les scripts SQL et Power BI Desktop pour ouvrir le tableau de bord.
+Python 3.10 ou ultérieur et Docker pour le pipeline ; Jupyter Notebook et les dépendances du fichier `requirements.txt` pour les notebooks ; Power BI Desktop pour ouvrir le tableau de bord.
 
-### 1. Récupérer le projet
+### Récupérer le projet
+
+```bash
+git clone https://github.com/BrokerRecord/Customer-Intelligence.git
+cd Customer-Intelligence
+```
+
+### Option A : pipeline complet avec Docker (recommandé)
+
+Prérequis : Docker Desktop (Windows/macOS) ou Docker Engine avec le plugin Compose (Linux), environ 4 Go de mémoire disponibles.
+
+```bash
+cp .env.example .env
+```
+
+Sous Linux, indiquer votre identifiant utilisateur dans `.env` pour que les fichiers écrits dans `data/` vous appartiennent :
+
+```bash
+echo "AIRFLOW_UID=$(id -u)" >> .env
+```
+
+Construire l'image et démarrer les services (environ 5 minutes la première fois) :
+
+```bash
+docker compose up -d --build
+```
+
+Ouvrir l'interface Airflow sur <http://localhost:8080> (pas d'authentification : configuration réservée au développement local). Activer le DAG `customer_intelligence_pipeline`, puis **Trigger DAG** avec les paramètres :
+
+- `source` : `sample` pour un essai rapide, `auto` pour utiliser `data/raw/online_retail_II.xlsx` s'il existe ou le télécharger depuis l'UCI ;
+- `cleaning_engine` : `pandas` ou `spark`.
+
+Le même déclenchement en ligne de commande :
+
+```bash
+docker compose exec airflow-scheduler airflow dags trigger customer_intelligence_pipeline --conf '{"source": "sample", "cleaning_engine": "spark"}'
+```
+
+L'entrepôt est accessible depuis votre machine (DBeaver, psql, Power BI) sur `localhost:5432`, base `warehouse`, utilisateur `warehouse`, mot de passe `warehouse`. Les tables du schéma en étoile se trouvent dans le schéma `marts`.
+
+Arrêter les services en conservant les données :
+
+```bash
+docker compose down
+```
+
+Tout supprimer, y compris les bases :
+
+```bash
+docker compose down -v
+```
+
+### Option B : pipeline en local, sans Airflow
+
+Démarrer uniquement Postgres :
+
+```bash
+docker compose up -d postgres
+```
+
+Installer le paquet avec PySpark, dbt et les outils de test (Java 17 ou plus est nécessaire pour PySpark) :
+
+```bash
+pip install -e ".[dev,spark,dbt]"
+```
+
+Exécuter l'ingestion, le nettoyage et le chargement :
+
+```bash
+python -m customer_intelligence all --source sample --engine spark
+```
+
+Construire et tester les modèles dbt :
+
+```bash
+cd dbt && dbt build --profiles-dir .
+```
+
+Lancer les tests Python :
+
+```bash
+pytest
+```
+
+Le [`Makefile`](Makefile) regroupe ces commandes (`make help`).
+
+### Option C : notebooks d'analyse
+
+#### 1. Récupérer le projet
 
 ```bash
 git clone https://github.com/BrokerRecord/Customer-Intelligence.git
@@ -202,11 +425,11 @@ Installer les dépendances :
 pip install -r requirements.txt
 ```
 
-### 2. Préparer les données
+#### 2. Préparer les données
 
 Télécharger [Online Retail II sur UCI](https://archive.ics.uci.edu/dataset/502/online+retail+ii) et placer le fichier Excel sous le nom **`data/raw/online_retail_II.xlsx`**. Le notebook de nettoyage lit les feuilles `Year 2009-2010` et `Year 2010-2011`.
 
-### 3. Exécuter les analyses
+#### 3. Exécuter les analyses
 
 Depuis le dossier du projet, lancer Jupyter :
 
@@ -216,9 +439,9 @@ jupyter notebook
 
 Ouvrir le dossier `notebooks/` et exécuter les notebooks **01 à 05 dans cet ordre**, avec le répertoire de travail attendu par leurs chemins relatifs (`../data/...`).
 
-### 4. Base SQL et Power BI
+#### 4. Base SQL et Power BI
 
-Les scripts SQL sont documentés dans [`sql/`](sql/) : création des tables, chargement des données et requêtes KPI. Configurer la base MySQL et les chemins locaux d'importation en fonction de votre installation. Ouvrir ensuite le fichier `.pbix` dans Power BI Desktop et configurer ses sources de données si nécessaire.
+Les scripts SQL historiques sont documentés dans [`sql/`](sql/) : création des tables, chargement des données et requêtes KPI. Le schéma en étoile dbt (option A ou B) les remplace pour la partie transactionnelle et peut servir de source PostgreSQL au tableau de bord. Pour les scripts historiques, configurer la base MySQL et les chemins locaux d'importation en fonction de votre installation. Ouvrir ensuite le fichier `.pbix` dans Power BI Desktop et configurer ses sources de données si nécessaire.
 
 ## Limites et pistes d'amélioration
 
@@ -226,7 +449,8 @@ Les scripts SQL sont documentés dans [`sql/`](sql/) : création des tables, cha
 - **Churn :** valider le seuil sur un ensemble distinct du test et reproduire l'évaluation sur plusieurs périodes.
 - **CLV :** comparer les achats prédits et observés sur des horizons identiques et mesurer les erreurs de valeur monétaire.
 - **Simulation marketing :** harmoniser le taux de remise et le calcul du ROI ; seule une expérimentation réelle permettrait de mesurer un effet causal en conditions opérationnelles.
-- **Industrialisation :** le projet documente une chaîne analytique de portfolio, sans déploiement en production ni actualisation en temps réel.
+- **Industrialisation :** la préparation des données est orchestrée (Airflow), testée (pytest, dbt) et conteneurisée, mais elle tourne en local : pas de déploiement cloud, pas d'authentification sur l'interface Airflow et pas d'actualisation en temps réel. Les modèles de churn et de CLV restent dans les notebooks.
+- **RFM en SQL :** `int_customer_rfm` utilise `ntile(4)` au lieu de `pandas.qcut`. Les deux découpent en quartiles, mais la gestion des ex aequo diffère ; les effectifs par segment peuvent donc légèrement s'écarter de ceux du notebook 02.
 
 ## Sources
 
@@ -235,6 +459,9 @@ Les scripts SQL sont documentés dans [`sql/`](sql/) : création des tables, cha
 - [Documentation MySQL](https://dev.mysql.com/doc/)
 - [Documentation Power BI](https://learn.microsoft.com/fr-fr/power-bi/)
 - [Documentation Lifetimes](https://lifetimes.readthedocs.io/)
+- [Documentation Apache Airflow](https://airflow.apache.org/docs/)
+- [Documentation dbt](https://docs.getdbt.com/)
+- [Documentation PySpark](https://spark.apache.org/docs/latest/api/python/)
 
 ## Auteure
 
