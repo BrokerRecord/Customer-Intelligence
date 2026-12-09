@@ -2,7 +2,6 @@
 
 **Projet personnel · Data Analytics · Machine Learning · Business Intelligence**
 
-
 ## Présentation
 
 Ce projet explore les données transactionnelles historiques **Online Retail II (2009–2011)** pour analyser les ventes, segmenter les clients, estimer le risque d'attrition et prévoir leur valeur future. Il combine préparation des données avec Python, analyses RFM, modèles de machine learning, modélisation de la valeur vie client et visualisation dans Power BI.
@@ -11,19 +10,18 @@ Ce projet explore les données transactionnelles historiques **Online Retail II 
 
 ### Chiffres clés
 
-| Indicateur | Résultat |
-|---|---:|
-| Lignes transactionnelles initiales | 1 067 371 |
-| Lignes conservées après nettoyage | 779 425 |
-| Clients uniques | 5 878 |
-| Produits distincts | 4 631 |
-| Pays représentés | 41 |
-| Chiffre d'affaires historique calculé | 17 374 804,27 £ |
-| Segments RFM | 11 |
-| Modèles de classification comparés | 4 |
-| Clients inclus dans la modélisation du churn | 5 281 |
-| Clients avec prévision de CLV | 3 626 |
-
+| Indicateur                                   |        Résultat |
+| -------------------------------------------- | --------------: |
+| Lignes transactionnelles initiales           |       1 067 371 |
+| Lignes conservées après nettoyage            |         779 425 |
+| Clients uniques                              |           5 878 |
+| Produits distincts                           |           4 631 |
+| Pays représentés                             |              41 |
+| Chiffre d'affaires historique calculé        | 17 374 804,27 £ |
+| Segments RFM                                 |              11 |
+| Modèles de classification comparés           |               4 |
+| Clients inclus dans la modélisation du churn |           5 281 |
+| Clients avec prévision de CLV                |           3 626 |
 
 ## Tableau de bord Power BI
 
@@ -39,15 +37,15 @@ Les huit pages décrites dans le projet portent sur la vue exécutive, la segmen
 
 ## Technologies
 
-| Domaine | Outils |
-|---|---|
-| Préparation et analyse | Python, Pandas, NumPy |
-| Machine learning | scikit-learn, XGBoost, imbalanced-learn |
-| CLV | Lifetimes : BG/NBD et Gamma-Gamma |
-| Statistiques | SciPy, Statsmodels |
-| Stockage et requêtes | MySQL |
-| Visualisation | Power BI, Matplotlib, Seaborn |
-| Environnement | Jupyter Notebook, Git, GitHub |
+| Domaine                | Outils                                  |
+| ---------------------- | --------------------------------------- |
+| Préparation et analyse | Python, Pandas, NumPy                   |
+| Machine learning       | scikit-learn, XGBoost, imbalanced-learn |
+| CLV                    | Lifetimes : BG/NBD et Gamma-Gamma       |
+| Statistiques           | SciPy, Statsmodels                      |
+| Stockage et requêtes   | MySQL                                   |
+| Visualisation          | Power BI, Matplotlib, Seaborn           |
+| Environnement          | Jupyter Notebook, Git, GitHub           |
 
 ## Méthodologie et résultats
 
@@ -65,19 +63,19 @@ Les deux feuilles du fichier `online_retail_II.xlsx` sont réunies, puis les nom
 
 La segmentation s'appuie sur la **récence** du dernier achat, la **fréquence** des commandes et le **montant** des achats. Des scores RFM répartissent les 5 878 clients en **11 segments**.
 
-| Segment | Clients | Part des clients |
-|---|---:|---:|
-| Champions | 1 821 | 30,98 % |
-| At Risk | 687 | 11,69 % |
-| Need Attention | 677 | 11,52 % |
-| Hibernating | 571 | 9,71 % |
-| Other | 517 | 8,80 % |
-| Loyal Customers | 488 | 8,30 % |
-| Potential Loyalists | 483 | 8,22 % |
-| New Customers | 336 | 5,72 % |
-| Lost | 161 | 2,74 % |
-| Promising | 110 | 1,87 % |
-| About to Sleep | 27 | 0,46 % |
+| Segment             | Clients | Part des clients |
+| ------------------- | ------: | ---------------: |
+| Champions           |   1 821 |          30,98 % |
+| At Risk             |     687 |          11,69 % |
+| Need Attention      |     677 |          11,52 % |
+| Hibernating         |     571 |           9,71 % |
+| Other               |     517 |           8,80 % |
+| Loyal Customers     |     488 |           8,30 % |
+| Potential Loyalists |     483 |           8,22 % |
+| New Customers       |     336 |           5,72 % |
+| Lost                |     161 |           2,74 % |
+| Promising           |     110 |           1,87 % |
+| About to Sleep      |      27 |           0,46 % |
 
 Les **Champions** génèrent **13 186 331,03 £**, soit **75,89 %** du chiffre d'affaires historique. Le segment **At Risk** regroupe 687 clients ayant précédemment généré **787 723,78 £** : ce montant est historique et ne représente pas une perte future certaine.
 
@@ -99,12 +97,12 @@ Les **Champions** génèrent **13 186 331,03 £**, soit **75,89 %** du chiffre d
 
 #### Comparaison des modèles sur le jeu de test
 
-| Modèle | ROC-AUC | F1 au seuil de 0,5 |
-|---|---:|---:|
-| Régression logistique | **0,7294** | 0,6226 |
-| Random Forest | 0,7095 | **0,7428** |
-| Gradient Boosting | 0,7073 | 0,6984 |
-| XGBoost | 0,7034 | 0,7134 |
+| Modèle                |    ROC-AUC | F1 au seuil de 0,5 |
+| --------------------- | ---------: | -----------------: |
+| Régression logistique | **0,7294** |             0,6226 |
+| Random Forest         |     0,7095 |         **0,7428** |
+| Gradient Boosting     |     0,7073 |             0,6984 |
+| XGBoost               |     0,7034 |             0,7134 |
 
 La régression logistique obtient une ROC-AUC de 0,7294. L'optimisation du seuil de classification à 0,10 conduit à un F1-score de 0,7413.
 
@@ -118,13 +116,13 @@ La séparation des données repose sur la date du premier achat des clients. Ell
 
 Les modèles **BG/NBD** et **Gamma-Gamma** sont utilisés pour estimer la fréquence future des achats et leur valeur monétaire.
 
-| Indicateur | Résultat |
-|---|---:|
-| Clients avec prévision | 3 626 |
-| Horizon de prévision | 12 mois |
-| CLV totale prédite | 6 485 330,27 £ |
-| Corrélation entre achats prédits et observés dans le holdout | 0,783 |
-| Erreur absolue moyenne rapportée sur les achats | 1,325 |
+| Indicateur                                                   |       Résultat |
+| ------------------------------------------------------------ | -------------: |
+| Clients avec prévision                                       |          3 626 |
+| Horizon de prévision                                         |        12 mois |
+| CLV totale prédite                                           | 6 485 330,27 £ |
+| Corrélation entre achats prédits et observés dans le holdout |          0,783 |
+| Erreur absolue moyenne rapportée sur les achats              |          1,325 |
 
 La corrélation est calculée entre le **nombre d'achats prédit sur 12 mois** et le **nombre d'achats observé sur une période de 90 jours**. Ces horizons différents limitent l'interprétation de cette mesure comme validation directe d'une prévision à 12 mois. La CLV totale reste une estimation, et non un revenu effectivement constaté.
 
@@ -134,14 +132,14 @@ La corrélation est calculée entre le **nombre d'achats prédit sur 12 mois** e
 
 Une campagne hypothétique de réengagement est simulée sur **1 446 clients** issus des segments At Risk, About to Sleep, Hibernating et Lost. La répartition aléatoire est stratifiée selon le montant historique dépensé.
 
-| Indicateur | Résultat de simulation |
-|---|---:|
-| Groupe témoin | 718 clients |
-| Groupe test | 728 clients |
-| Conversion simulée du témoin | 5,71 % |
-| Conversion simulée du test | 9,20 % |
-| Hausse relative simulée | 61,2 % |
-| Valeur p du test du Chi-deux | 0,01526 |
+| Indicateur                   | Résultat de simulation |
+| ---------------------------- | ---------------------: |
+| Groupe témoin                |            718 clients |
+| Groupe test                  |            728 clients |
+| Conversion simulée du témoin |                 5,71 % |
+| Conversion simulée du test   |                 9,20 % |
+| Hausse relative simulée      |                 61,2 % |
+| Valeur p du test du Chi-deux |                0,01526 |
 
 **Limites :** les conversions sont générées artificiellement à partir d'hypothèses, et non observées lors d'une campagne réelle. Le calcul de puissance du notebook indique qu'il faudrait **14 178 clients par groupe** pour détecter l'effet initialement envisagé de 15 %, contre environ 723 disponibles par groupe. Le scénario simulé utilise donc un effet attendu plus important. Le scénario annonce une réduction de **15 %**, mais le calcul financier applique **10 %** : les projections de ROI ne sont pas présentées ici tant que ces paramètres ne sont pas harmonisés. La significativité obtenue sur des données simulées ne démontre pas l'efficacité d'une campagne réelle.
 
@@ -244,3 +242,5 @@ Les scripts SQL sont documentés dans [`sql/`](sql/) : création des tables, cha
 ## Licence
 
 Consulter le fichier [`LICENSE`](LICENSE) si celui-ci est présent dans le dépôt.
+
+<!-- I have decide to enhance this project by integrating docker, and PySpark into it. The new project name will be Enhance Customer Intelligence. I haven't upload it yet on Github. Soon, I finish I will publish it -->
